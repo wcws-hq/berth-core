@@ -1,0 +1,87 @@
+# Helm values for the Traefik ingress controller on the kind dev cluster.
+# Applied by scripts/kind-up.sh (chart traefik/traefik, version pinned there).
+# NodePorts 30080/30443 are mapped to 127.0.0.1:8090/8453 by the kind cluster config.
+service:
+  spec:
+    type: NodePort
+
+ports:
+  web:
+    nodePort: 30080
+  websecure:
+    nodePort: 30443
+    http3:
+      enabled: false
+
+# The dashboard and its IngressRoute stay off: no unauthenticated admin surface.
+api:
+  dashboard: false
+ingressRoute:
+  dashboard:
+    enabled: false
+
+ingressClass:
+  enabled: true
+  isDefaultClass: false
+  name: traefik
+
+providers:
+  kubernetesCRD:
+    enabled: true
+    # A tenant must not route to a Service in somebody else's namespace.
+    allowCrossNamespace: false
+    allowExternalNameServices: false
+  kubernetesIngress:
+    enabled: true
+    allowExternalNameServices: false
+
+log:
+  level: INFO
+
+# JSON access log on stdout. The Berth agent follows the controller pods' log through the Kubernetes API (the
+# "Requests" page). Only the fields below are kept, headers and query parameters are dropped at the source,
+# and the agent's parser keeps nothing else either (packages/shared/src/access-log.ts).
+accessLog:
+  enabled: true
+  format: json
+  bufferingSize: 100
+  fields:
+    defaultMode: drop
+    names:
+      StartUTC: keep
+      RouterName: keep
+      ServiceName: keep
+      RequestHost: keep
+      RequestMethod: keep
+      RequestPath: keep
+      DownstreamStatus: keep
+      DownstreamContentSize: keep
+      Duration: keep
+      ClientHost: keep
+    headers:
+      defaultMode: drop
+    queryParameters:
+      defaultMode: drop
+
+# Runs under Pod Security "restricted": non-root, read-only root fs, no capabilities.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    cpu: "1"
+    memory: 256Mi

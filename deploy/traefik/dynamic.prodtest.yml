@@ -1,0 +1,15 @@
+# Routing for docker-compose.prodtest.override.yml: the production router without a certificate resolver, so
+# Traefik presents its default self-signed certificate.
+http:
+  routers:
+    wcws-ui:
+      rule: 'Host(`{{ env "WCWS_DOMAIN" }}`)'
+      entryPoints: [websecure]
+      service: wcws-ui
+      tls: {}
+  services:
+    wcws-ui:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: http://control-plane:4100

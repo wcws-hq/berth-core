@@ -1,0 +1,63 @@
+# Routing for the web UI in single-server mode. The installer copies this file into the agent's route directory as
+# berth-control.yml, beside the route files of your apps (they all start with wcws-app-), and Traefik reads the whole
+# directory. Traefik expands {{ env "..." }} in file-provider configuration, so the domain comes from WCWS_DOMAIN in .env.
+#
+# Differences from traefik/dynamic.yml (the two-server file), kept in step by a test:
+#   - Every router has an explicit priority far above anything an app can have (the rule length of a router, 10000 for
+#     a redirect, 10 for a wildcard), so no route of an app can ever take the control plane's host name, even if one
+#     were written by hand.
+#   - The UI routers are left out of the access log: that log is the apps' request log, read by the agent.
+#   - The http to https redirect for the control plane's host is a router here. In the two-server file it is an
+#     entrypoint setting, which would also redirect the apps' own plain http routes.
+http:
+  routers:
+    wcws-ui:
+      rule: 'Host(`{{ env "WCWS_DOMAIN" }}`)'
+      entryPoints: [websecure]
+      service: wcws-ui
+      priority: 1000000
+      tls:
+        certResolver: le
+        domains:
+          - main: '{{ env "WCWS_DOMAIN" }}'
+      observability:
+        accessLogs: false
+    # The deploy hook URL carries its secret token in the path (/hooks/deploy/<service>/<token>), and the access log
+    # records the path. This router serves only those requests, with the same service, and takes them out of the
+    # access log. It outranks wcws-ui for these paths.
+    wcws-deploy-hook:
+      rule: 'Host(`{{ env "WCWS_DOMAIN" }}`) && PathPrefix(`/hooks/deploy/`)'
+      entryPoints: [websecure]
+      service: wcws-ui
+      priority: 1000001
+      tls:
+        certResolver: le
+      observability:
+        accessLogs: false
+    wcws-ui-http:
+      rule: 'Host(`{{ env "WCWS_DOMAIN" }}`)'
+      entryPoints: [web]
+      middlewares: [wcws-https]
+      service: noop@internal
+      priority: 1000000
+      observability:
+        accessLogs: false
+  middlewares:
+    wcws-https:
+      redirectScheme:
+        scheme: https
+        permanent: true
+        # Traefik leaves the port out of the Location header when it is the scheme default (443), so no condition is needed.
+        port: '{{ env "WCWS_HTTPS_PORT" }}'
+  services:
+    wcws-ui:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: http://control-plane:4100
+
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: true

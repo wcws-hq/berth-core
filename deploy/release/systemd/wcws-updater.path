@@ -1,0 +1,12 @@
+# Starts the host updater when the control plane asks for an update. install.sh fills in @INSTALL_DIR@ and writes this
+# to /etc/systemd/system/wcws-updater.path. The control plane (no Docker access, unprivileged) can only drop a small
+# request file here; wcws-updater re-downloads and re-verifies everything itself.
+[Unit]
+Description=Berth update requests
+
+[Path]
+PathExists=@INSTALL_DIR@/updates/request.json
+Unit=wcws-updater.service
+
+[Install]
+WantedBy=multi-user.target

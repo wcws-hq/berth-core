@@ -1,0 +1,16 @@
+{
+	"$schema": "https://unpkg.com/knip@6/schema.json",
+	"workspaces": {
+		".": { "entry": ["scripts/*.mjs"] },
+		"apps/api": {
+			"entry": ["src/**/*.test.ts", "test/**/*.ts"],
+			"ignoreDependencies": ["bytenode"]
+		},
+		"apps/agent": { "entry": ["test/**/*.test.ts"], "ignore": ["test/helpers/launch.mjs"] },
+		"apps/cli": { "entry": ["test/**/*.test.ts"] },
+		"apps/web": {
+			"entry": ["src/**/*.test.{ts,tsx}"]
+		},
+		"packages/*": { "entry": ["test/**/*.ts", "scripts/*.ts"] }
+	}
+}

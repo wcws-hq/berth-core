@@ -1,0 +1,1 @@
+ALTER TABLE "backup_schedule" ADD COLUMN "retention_days" integer;

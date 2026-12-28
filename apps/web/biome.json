@@ -1,0 +1,11 @@
+{
+	"root": false,
+	"extends": "//",
+	"css": { "parser": { "tailwindDirectives": true } },
+	"overrides": [
+		{
+			"includes": ["**/*.test.ts", "**/*.test.tsx"],
+			"linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
+		}
+	]
+}

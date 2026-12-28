@@ -1,0 +1,115 @@
+# Minimal rule set for the Berth agent when it manages a Kubernetes cluster. "Minimal" is not "small":
+# the agent can create namespaces and read secrets and exec into pods in every namespace, so a
+# compromised agent is close to cluster-admin on this cluster. Run it only on clusters dedicated to Berth.
+#
+# Apply:   kubectl apply -f deploy/k8s/agent-rbac.yaml
+# Verified by packages/runtime-k8s/test/rbac.integration.test.ts: the whole runtime (deploy with every
+# strategy, status, logs, exec, metrics, remove) runs with a token for this ServiceAccount and nothing else.
+#
+# What the agent can NOT do: no RBAC changes, no node or CRD changes, no events, no `nodes/proxy`, no
+# delete on namespaces, quotas or limit ranges (and on network policies only the per-workload published-port
+# policy, see below), no watch.
+# Rationale per rule is next to it. Residual risk is documented in docs/THREAT-MODEL.md and deploy/k8s/README.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wcws-system
+  labels:
+    app.kubernetes.io/part-of: wcws
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wcws-agent
+  namespace: wcws-system
+  labels:
+    app.kubernetes.io/part-of: wcws
+# The agent pod mounts its own token; nothing else should be able to use this identity by default.
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: wcws-agent
+  labels:
+    app.kubernetes.io/part-of: wcws
+rules:
+  # One namespace per project environment, labelled with Pod Security Admission levels.
+  # Server-side apply is a PATCH that creates the object when it is missing, hence create + patch.
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "create", "patch"]
+
+  # Cluster facts for NodeInfo (allocatable CPU and memory, architecture).
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+
+  # prepare() checks that the traefik IngressClass exists.
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingressclasses"]
+    verbs: ["get", "list"]
+
+  # Per-environment guard rails. Never deleted by the agent: they stay with the namespace.
+  - apiGroups: [""]
+    resources: ["resourcequotas", "limitranges"]
+    verbs: ["get", "list", "create", "patch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+    # delete: only the per-workload "<name>-published" policy that admits traffic to published NodePorts is
+    # removed; the agent never deletes the environment's default-deny set (it has no workload label).
+  # Workload objects: created, converged (server-side apply and merge/JSON patch) and removed.
+  - apiGroups: [""]
+    resources: ["serviceaccounts", "secrets", "configmaps", "services", "persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  # ReplicaSets are only read: rollback replays the previous ReplicaSet's pod template.
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: ["traefik.io"]
+    resources: ["ingressroutes", "traefikservices", "middlewares"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+
+  # Pods are never created or deleted directly (Deployments do that). Reading drives status and rollout checks.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # Terminal and backups. Kubernetes 1.31+ authorizes the exec WebSocket as "create"; older servers
+  # (before 1.31) authorize it as "get", so both are listed.
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]
+
+  # Live CPU and memory for the dashboard.
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: wcws-agent
+  labels:
+    app.kubernetes.io/part-of: wcws
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: wcws-agent
+subjects:
+  - kind: ServiceAccount
+    name: wcws-agent
+    namespace: wcws-system

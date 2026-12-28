@@ -1,0 +1,278 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "./tokens.css";
+
+@layer base {
+	*,
+	::before,
+	::after {
+		border-color: var(--border);
+	}
+
+	html {
+		background: var(--bg);
+		color: var(--text);
+		font-family: var(--font-sans);
+		font-feature-settings: "ss01", "cv11";
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+		text-rendering: optimizeLegibility;
+		scrollbar-color: rgb(255 255 255 / 0.16) transparent;
+		scrollbar-width: thin;
+	}
+
+	body {
+		min-height: 100dvh;
+		background: var(--bg);
+		font-size: 0.875rem;
+		line-height: 1.5;
+	}
+
+	#root {
+		min-height: 100dvh;
+	}
+
+	::selection {
+		background: var(--accent-soft);
+		color: var(--accent-strong);
+	}
+
+	code,
+	kbd,
+	samp,
+	pre {
+		font-family: var(--font-mono);
+	}
+
+	button,
+	[role="button"],
+	summary {
+		cursor: pointer;
+	}
+
+	button:disabled,
+	[aria-disabled="true"] {
+		cursor: not-allowed;
+	}
+
+	/* native number inputs and password reveal controls fight the design */
+	input::-ms-reveal,
+	input::-ms-clear {
+		display: none;
+	}
+	input[type="number"]::-webkit-inner-spin-button,
+	input[type="number"]::-webkit-outer-spin-button {
+		appearance: none;
+	}
+
+	/* browser autofill paints a pale fill that breaks the black canvas */
+	input:-webkit-autofill,
+	input:-webkit-autofill:hover,
+	input:-webkit-autofill:focus {
+		-webkit-text-fill-color: var(--text);
+		box-shadow: inset 0 0 0 1000px var(--surface-2);
+		caret-color: var(--text);
+		transition: background-color 9999s ease-out;
+	}
+}
+
+@utility focus-ring {
+	&:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+}
+
+/* tabular figures everywhere a number is a datum */
+@utility num {
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.01em;
+}
+
+@utility eyebrow {
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	line-height: 1rem;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+
+/* sticky/blurred chrome only; never applied to scrolling content */
+@utility glass {
+	background: rgb(0 0 0 / 0.72);
+	backdrop-filter: blur(14px) saturate(1.2);
+}
+
+/* fades the edge of a scrolling strip that still has content past it; see ScrollFadeX */
+@utility scroll-fade-x {
+	--fade-l: 0px;
+	--fade-r: 0px;
+	&[data-fade-start="true"] {
+		--fade-l: 28px;
+	}
+	&[data-fade-end="true"] {
+		--fade-r: 28px;
+	}
+	mask-image: linear-gradient(
+		to right,
+		transparent 0,
+		#000 var(--fade-l),
+		#000 calc(100% - var(--fade-r)),
+		transparent 100%
+	);
+}
+
+@keyframes fade-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 8px, 0);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+	}
+}
+@keyframes overlay-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+@keyframes overlay-out {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+@keyframes pop-in {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 4px, 0) scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+@keyframes pop-out {
+	from {
+		opacity: 1;
+		transform: scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: scale(0.97);
+	}
+}
+@keyframes sheet-in-right {
+	from {
+		transform: translate3d(100%, 0, 0);
+	}
+	to {
+		transform: translate3d(0, 0, 0);
+	}
+}
+@keyframes sheet-out-right {
+	from {
+		transform: translate3d(0, 0, 0);
+	}
+	to {
+		transform: translate3d(100%, 0, 0);
+	}
+}
+@keyframes sheet-in-left {
+	from {
+		transform: translate3d(-100%, 0, 0);
+	}
+	to {
+		transform: translate3d(0, 0, 0);
+	}
+}
+@keyframes sheet-out-left {
+	from {
+		transform: translate3d(0, 0, 0);
+	}
+	to {
+		transform: translate3d(-100%, 0, 0);
+	}
+}
+@keyframes toast-in {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 12px, 0) scale(0.98);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+@keyframes toast-out {
+	from {
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+	}
+	to {
+		opacity: 0;
+		transform: translate3d(0, 8px, 0);
+	}
+}
+@keyframes shimmer {
+	from {
+		transform: translate3d(-100%, 0, 0);
+	}
+	to {
+		transform: translate3d(100%, 0, 0);
+	}
+}
+@keyframes pulse-ring {
+	0% {
+		opacity: 0.55;
+		transform: scale(1);
+	}
+	80%,
+	100% {
+		opacity: 0;
+		transform: scale(2.6);
+	}
+}
+@keyframes rail-flow {
+	from {
+		transform: translate3d(-100%, 0, 0);
+	}
+	to {
+		transform: translate3d(200%, 0, 0);
+	}
+}
+@keyframes caret {
+	50% {
+		opacity: 0;
+	}
+}
+
+/* biome-ignore-start lint/complexity/noImportantStyles: must beat per-component utility durations */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: must beat per-component utility durations */

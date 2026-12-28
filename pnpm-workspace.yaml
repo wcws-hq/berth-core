@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+onlyBuiltDependencies:
+  - esbuild
+  - cpu-features
+  - ssh2
+overrides:
+  # drizzle-kit (dev tooling, also an optional peer of better-auth) pulls esbuild 0.18 through
+  # @esbuild-kit/core-utils; GHSA-67mh-4wv8-2f99 is fixed from 0.25.0. 0.25.12 is already locked.
+  "@esbuild-kit/core-utils>esbuild": "0.25.12"

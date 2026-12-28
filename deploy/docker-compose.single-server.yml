@@ -1,0 +1,105 @@
+# Single-server mode: this machine runs the control plane AND your apps, with one proxy for both.
+#
+# install.sh (or `berth apps enable`) copies this file next to the base compose file as compose.single-server.yaml and
+# adds it to every compose command when WCWS_SINGLE_SERVER=1 is set in .env. It is never used otherwise, and it is never
+# chosen from the environment: only the installer writes that setting.
+#
+# What it changes, and only this:
+#   traefik        The control plane's Traefik also serves the apps. It reads its routes from ONE directory, the one the
+#                  local node agent writes its route files into, which also holds the control plane's own route file
+#                  (berth-control.yml, from traefik/dynamic.single-server.yml). It joins the wcws-edge network and gets
+#                  the certificate volume and the access log directory the agent expects from an edge proxy, and it
+#                  carries the labels the agent reads its settings from. The agent never creates or restarts it.
+#   control-plane  Knows it shares the machine with apps: no service may use the control plane's own host name.
+#
+# The agent runs on the host (systemd) with WCWS_EDGE_EXTERNAL_CONTAINER=wcws-control-traefik and uses this container
+# wherever it would otherwise use its own edge proxy. Tenant containers never reach the Docker socket or the backend
+# network: the proxy is attached to one network per environment that has a public service, and to nothing else of theirs.
+#
+# The command below mirrors the base file's Traefik command (see deploy/docker-compose.prod.yml) with four differences:
+# routes come from /etc/traefik/routes, the access log goes to a file in the agent's format, the http to https redirect
+# is a router for the control plane's host instead of an entrypoint setting (apps with an http-only domain must keep
+# working), and no entrypoint-wide certificate resolver is set (apps that bring their own certificate must not trigger
+# Let's Encrypt). A test keeps the two commands in step.
+name: wcws-control
+
+services:
+  control-plane:
+    environment:
+      WCWS_SINGLE_SERVER: "1"
+
+  traefik:
+    container_name: wcws-control-traefik
+    command:
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+      - --log.level=INFO
+      - --log.format=json
+      - --accesslog=true
+      - --accesslog.format=json
+      - --accesslog.filepath=/var/log/traefik/access.log
+      - --accesslog.bufferingsize=100
+      - --accesslog.fields.defaultmode=drop
+      - --accesslog.fields.names.StartUTC=keep
+      - --accesslog.fields.names.RouterName=keep
+      - --accesslog.fields.names.ServiceName=keep
+      - --accesslog.fields.names.RequestHost=keep
+      - --accesslog.fields.names.RequestMethod=keep
+      - --accesslog.fields.names.RequestPath=keep
+      - --accesslog.fields.names.DownstreamStatus=keep
+      - --accesslog.fields.names.DownstreamContentSize=keep
+      - --accesslog.fields.names.Duration=keep
+      - --accesslog.fields.names.ClientHost=keep
+      - --accesslog.fields.headers.defaultmode=drop
+      - --accesslog.fields.queryparameters.defaultmode=drop
+      # Listen on high ports inside the container so no NET_BIND_SERVICE capability is needed.
+      - --entrypoints.web.address=:8080
+      - --entrypoints.websecure.address=:8443
+      - --entrypoints.ping.address=127.0.0.1:8082
+      - --ping=true
+      - --ping.entryPoint=ping
+      # No Docker provider and no dashboard: routing comes from the files in /etc/traefik/routes only.
+      - --providers.file.directory=/etc/traefik/routes
+      - --providers.file.watch=true
+      - --providers.providersthrottleduration=300ms
+      - --certificatesresolvers.le.acme.email=${WCWS_ACME_EMAIL:?set WCWS_ACME_EMAIL in .env}
+      - --certificatesresolvers.le.acme.storage=/acme/acme.json
+      - --certificatesresolvers.le.acme.caserver=${WCWS_ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+    environment:
+      # The control plane's route file reads the public https port to build its http to https redirect.
+      WCWS_HTTPS_PORT: ${WCWS_HTTPS_PORT:-443}
+    labels:
+      # What the local agent reads back from this container instead of starting a proxy of its own.
+      wcws.io/https-port: "${WCWS_HTTPS_PORT:-443}"
+      wcws.io/acme: "true"
+      wcws.io/dns-resolvers: ""
+      # The resolver the route files of apps name. It is the control plane's own, so there is one ACME account.
+      wcws.io/resolver: le
+    volumes:
+      # The agent's route directory, read-only. berth-control.yml in it is the control plane's route file.
+      - ${WCWS_AGENT_DATA_DIR:-/var/lib/wcws-agent}/traefik/dynamic:/etc/traefik/routes:ro
+      # The access log the agent follows for request metrics. Prepared by the installer for the proxy user.
+      - ${WCWS_AGENT_DATA_DIR:-/var/lib/wcws-agent}/edge-access:/var/log/traefik
+      # Certificates delivered to apps, readable by the proxy user only.
+      - edge-certs:/etc/traefik/certs:ro
+    networks:
+      wcws-edge: {}
+    # More routes and more request traffic than the UI alone.
+    mem_limit: 512m
+    pids_limit: 512
+
+networks:
+  # The network and its name the runtime looks for. The waker listens on this network's gateway address.
+  wcws-edge:
+    name: wcws-edge
+    labels:
+      wcws.io/managed: "true"
+      wcws.io/component: edge-network
+
+volumes:
+  edge-certs:
+    name: wcws-edge-certs
+    labels:
+      wcws.io/managed: "true"
+      wcws.io/component: edge-certs

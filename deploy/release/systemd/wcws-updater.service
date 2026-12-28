@@ -1,0 +1,32 @@
+# Runs one update request (root, because it drives docker compose). install.sh fills in @INSTALL_DIR@.
+[Unit]
+Description=Berth updater
+Documentation=file://@INSTALL_DIR@/README.md
+After=docker.service network-online.target
+Wants=network-online.target
+# A request that arrives while another update runs is retried; never let that trip the start limit.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# ProtectHome hides /root, where the Docker CLI would look for its config.
+Environment=HOME=@INSTALL_DIR@ DOCKER_CONFIG=@INSTALL_DIR@/.docker
+ExecStart=@INSTALL_DIR@/wcws-updater.sh apply --from-request
+# Downloads of a ~600 MB package plus a database backup and a rollback if the new version is unhealthy.
+TimeoutStartSec=2h
+
+# Hardening that does not get in the way of the Docker socket: everything outside the install directory and the local
+# agent's data directory (where the control plane's route file goes in single-server mode) is read-only, no new
+# privileges, no private devices needed, private /tmp. The leading dash lets the unit start when that directory does
+# not exist, which is the case on a server that does not run apps.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=@INSTALL_DIR@ -@AGENT_DATA@
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

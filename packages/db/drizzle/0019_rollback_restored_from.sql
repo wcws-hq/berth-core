@@ -1,0 +1,2 @@
+ALTER TABLE "service_revision" ADD COLUMN "restored_from_id" text;--> statement-breakpoint
+ALTER TABLE "service_revision" ADD CONSTRAINT "service_revision_restored_from_id_service_revision_id_fk" FOREIGN KEY ("restored_from_id") REFERENCES "public"."service_revision"("id") ON DELETE set null ON UPDATE no action;

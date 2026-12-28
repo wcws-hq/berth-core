@@ -1,0 +1,2 @@
+DROP INDEX "deployment_one_active_per_service";--> statement-breakpoint
+CREATE UNIQUE INDEX "deployment_one_active_per_service" ON "deployment" USING btree ("service_id") WHERE status in ('building', 'pushing', 'scanning', 'deploying', 'healthcheck');

@@ -1,0 +1,12 @@
+# Starts the swap helper when the agent has staged a verified update. install-agent.sh fills in @DATA@ and writes this
+# to /etc/systemd/system/wcws-agent-swap.path. The agent (unprivileged) can only create this one file; the root-owned
+# helper re-verifies the release signature itself before touching anything.
+[Unit]
+Description=Berth agent update staged
+
+[Path]
+PathExists=@DATA@/updates/pending.json
+Unit=wcws-agent-swap.service
+
+[Install]
+WantedBy=multi-user.target

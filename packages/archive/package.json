@@ -1,0 +1,17 @@
+{
+	"name": "@wcws/archive",
+	"version": "0.9.6",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run --passWithNoTests"
+	},
+	"dependencies": {
+		"@wcws/shared": "workspace:*"
+	}
+}

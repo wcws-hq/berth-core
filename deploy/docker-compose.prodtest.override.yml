@@ -1,0 +1,38 @@
+# Offline smoke test of docker-compose.prod.yml on a workstation. Not part of a release.
+#
+#   docker compose -p wcws-prodtest --env-file <env> \
+#     -f deploy/docker-compose.prod.yml -f deploy/docker-compose.prodtest.override.yml up -d
+#
+# No ACME: Traefik serves its built-in self-signed certificate on WCWS_HTTPS_PORT (use curl -k), everything else
+# matches production (https base URL, Secure cookies, trusted proxy, redirect from http). The agent gateway keeps
+# its real mutual TLS on WCWS_GATEWAY_PORT.
+services:
+  control-plane:
+    environment:
+      WCWS_BASE_URL: https://${WCWS_DOMAIN}:${WCWS_HTTPS_PORT}
+  traefik:
+    command:
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+      - --log.level=INFO
+      - --entrypoints.web.address=:8080
+      - --entrypoints.web.http.redirections.entryPoint.to=:${WCWS_HTTPS_PORT}
+      - --entrypoints.web.http.redirections.entryPoint.scheme=https
+      - --entrypoints.websecure.address=:8443
+      - --entrypoints.ping.address=127.0.0.1:8082
+      - --ping=true
+      - --ping.entryPoint=ping
+      - --providers.file.directory=/etc/traefik/dynamic
+    volumes:
+      - ./traefik/dynamic.prodtest.yml:/etc/traefik/dynamic/dynamic.yml:ro
+
+# Docker Desktop on a busy workstation can run out of automatic address pools; pin small subnets.
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 10.92.10.0/24
+  edge:
+    ipam:
+      config:
+        - subnet: 10.92.11.0/24

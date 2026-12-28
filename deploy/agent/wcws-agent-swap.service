@@ -1,0 +1,23 @@
+# Replaces the agent's program files with a staged, signed release and rolls back when the new agent does not connect.
+# install-agent.sh fills in @PREFIX@, @DATA@ and @USER@.
+[Unit]
+Description=Berth agent update
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=@PREFIX@/wcws-agent-swap.sh --prefix @PREFIX@ --data-dir @DATA@ --user @USER@
+# Verification and extraction of a package of a few hundred MB, a stop of up to 45 s, a start and up to two minutes of waiting.
+TimeoutStartSec=15min
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=@PREFIX@ @DATA@
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true

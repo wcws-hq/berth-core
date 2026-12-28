@@ -1,0 +1,24 @@
+{
+	"name": "@wcws/cli",
+	"description": "Berth admin command line, run on the control server",
+	"version": "0.9.6",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run --passWithNoTests",
+		"dev": "tsx watch src/main.ts",
+		"start": "node dist/main.mjs",
+		"wcws": "tsx src/main.ts"
+	},
+	"dependencies": {
+		"@wcws/crypto": "workspace:*",
+		"@wcws/db": "workspace:*",
+		"@wcws/shared": "workspace:*",
+		"drizzle-orm": "^0.45.4"
+	},
+	"bin": {
+		"wcws": "./dist/main.mjs"
+	}
+}

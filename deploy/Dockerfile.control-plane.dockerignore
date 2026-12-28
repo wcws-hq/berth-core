@@ -1,0 +1,12 @@
+.git
+.tools
+**/.env
+**/.env.*
+**/proprietary
+**/node_modules
+**/dist
+data
+dist-release
+coverage
+**/.vite
+**/*.log

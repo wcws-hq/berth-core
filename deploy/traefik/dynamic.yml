@@ -1,0 +1,36 @@
+# Routing for the UI. Traefik expands {{ env "..." }} in file-provider configuration, so the
+# domain comes from WCWS_DOMAIN in .env and this file needs no editing.
+http:
+  routers:
+    wcws-ui:
+      rule: 'Host(`{{ env "WCWS_DOMAIN" }}`)'
+      entryPoints: [websecure]
+      service: wcws-ui
+      tls:
+        certResolver: le
+        domains:
+          - main: '{{ env "WCWS_DOMAIN" }}'
+    # The deploy hook URL carries its secret token in the path (/hooks/deploy/<service>/<token>), and the access log
+    # records the path. This router serves only those requests, with the same service, and takes them out of the
+    # access log. The control plane logs the same requests itself with the token removed. It is the longer rule, so
+    # it wins over wcws-ui for these paths.
+    wcws-deploy-hook:
+      rule: 'Host(`{{ env "WCWS_DOMAIN" }}`) && PathPrefix(`/hooks/deploy/`)'
+      entryPoints: [websecure]
+      service: wcws-ui
+      tls:
+        certResolver: le
+      observability:
+        accessLogs: false
+  services:
+    wcws-ui:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: http://control-plane:4100
+
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: true

@@ -1,0 +1,22 @@
+# Unattended updates: does nothing unless `wcws-updater auto on` was run. install.sh fills in @INSTALL_DIR@.
+[Unit]
+Description=Berth unattended update check
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=@INSTALL_DIR@ DOCKER_CONFIG=@INSTALL_DIR@/.docker
+ExecStart=@INSTALL_DIR@/wcws-updater.sh unattended
+TimeoutStartSec=2h
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=@INSTALL_DIR@ -@AGENT_DATA@
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

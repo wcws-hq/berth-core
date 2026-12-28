@@ -1,0 +1,19 @@
+Berth
+Copyright (c) 2026 Sohaib Khan.
+
+Berth core is licensed under the Apache License, Version 2.0 (see LICENSE).
+The licence does not grant trademark rights beyond section 6.
+
+Third-party material retains its own licences. Berth distributions include,
+as applicable:
+
+- One-click application templates from Dokploy/templates (MIT), copyright
+  (c) 2024 Dokploy and Carlos Ortiz.
+- Geist and Geist Mono (SIL Open Font License 1.1), copyright 2024 The Geist
+  Project Authors.
+- JavaScript packages, including code bundled in the web app and Node apps.
+- Node.js, Debian, PostgreSQL, Alpine Linux and Traefik in release images.
+- The Node.js binary in the agent package (see node/LICENSE).
+
+See THIRD_PARTY_NOTICES.md for third-party attributions and licence texts.
+Keep the generated notices with the release, including the web assets.

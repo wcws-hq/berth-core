@@ -1,0 +1,138 @@
+# syntax=docker/dockerfile:1.7
+#
+# Berth: control plane image (API, web UI, agent gateway, admin CLI).
+# Build from the repository root:
+#   docker buildx build --platform linux/amd64 -f deploy/Dockerfile.control-plane -t wcws/control-plane:<version> --load .
+# scripts/package.sh does exactly that. Everything the image needs is built in here from the lockfile;
+# the final stage has no compiler, no package manager, no shell tooling beyond what Debian slim ships.
+
+# Node 24 on Debian 12, pinned by index digest (multi-arch). Bump the digest deliberately.
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+ARG PNPM_VERSION=10.33.2
+
+# ---------------------------------------------------------------------------
+# build: install the workspace, bundle api/agent/cli with esbuild, build the web app
+# ---------------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS build
+ARG PNPM_VERSION
+ENV CI=true
+RUN npm install --global --no-fund --no-audit "pnpm@${PNPM_VERSION}"
+WORKDIR /repo
+COPY . .
+# --ignore-scripts: no dependency install script runs in the build (esbuild ships its binary as an
+# optional package; ssh2/cpu-features stay un-compiled and are never needed, see package-agent.sh).
+# Generate dependency notices while the install's pnpm store index is still mounted.
+# --release rejects source maps; --protect compiles API and CLI with the runtime's Node version.
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile --ignore-scripts \
+    && node scripts/build.mjs --release --protect
+
+# ---------------------------------------------------------------------------
+# prod-deps: production node_modules for the packages the bundles keep external.
+# Workspace packages are bundled into main.mjs, so they are stripped from the manifests first;
+# that leaves only the third-party externals and their transitive dependencies. Peer auto-install is
+# off so optional peers of better-auth (drizzle-kit, vitest, jsdom, react...) are not pulled in.
+# ---------------------------------------------------------------------------
+FROM build AS prod-deps
+RUN node -e '\
+const fs = require("node:fs");\
+for (const app of ["api", "agent"]) {\
+  const file = `apps/${app}/package.json`;\
+  const pkg = JSON.parse(fs.readFileSync(file, "utf8"));\
+  pkg.dependencies = Object.fromEntries(Object.entries(pkg.dependencies).filter(([name]) => !name.startsWith("@wcws/")));\
+  delete pkg.devDependencies;\
+  fs.writeFileSync(file, JSON.stringify(pkg, null, 2));\
+}'
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm --config.auto-install-peers=false --ignore-scripts --prod --filter @wcws/api deploy --legacy /out/api \
+ && pnpm --config.auto-install-peers=false --ignore-scripts --prod --filter @wcws/agent deploy --legacy /out/agent
+# Every installed package@version must be the one pinned in pnpm-lock.yaml.
+RUN node scripts/verify-prod-deps.mjs /out/api/node_modules /out/agent/node_modules
+# No source maps anywhere in what ships, third-party packages included.
+RUN find /out/api/node_modules /out/agent/node_modules -type f -name '*.map' -delete
+# The API and CLI bundle their dependencies into bytecode, so their loader only needs bytenode; the agent bundle keeps externals.
+RUN node scripts/verify-externals.mjs apps/api/dist/main.mjs /out/api/node_modules \
+ && node scripts/verify-externals.mjs apps/cli/dist/main.mjs /out/api/node_modules \
+ && node scripts/verify-externals.mjs apps/agent/dist/main.mjs /out/agent/node_modules
+
+# ---------------------------------------------------------------------------
+# agent-release: build artefact consumed by scripts/package-agent.sh (`--target agent-release --output`)
+# ---------------------------------------------------------------------------
+FROM scratch AS agent-release
+COPY --from=build /repo/apps/agent/dist/main.mjs /main.mjs
+COPY --from=build /repo/apps/web/dist/THIRD_PARTY_NOTICES.md /THIRD_PARTY_NOTICES.md
+COPY --from=prod-deps /out/agent/node_modules /node_modules
+
+# ---------------------------------------------------------------------------
+# pgkey: the PostgreSQL apt repository signing key, verified by fingerprint (B97B0AFC AA1A47F0 44F244A0 7FCC7D46 ACCC4CF8)
+# ---------------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS pgkey
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+ && curl -fsSL --http1.1 --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 60 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /tmp/pgdg.asc \
+ && gpg --show-keys --with-colons /tmp/pgdg.asc | grep -q '^fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:' \
+ && gpg --dearmor -o /pgdg.gpg /tmp/pgdg.asc
+
+# ---------------------------------------------------------------------------
+# runtime
+# ---------------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS runtime
+ARG WCWS_VERSION=0.0.0-dev
+LABEL org.opencontainers.image.title="Berth control plane" \
+      org.opencontainers.image.version="${WCWS_VERSION}" \
+      org.opencontainers.image.description="API, web UI, agent gateway and admin CLI"
+
+# postgresql-client-17 provides pg_dump for platform backups (Settings, Web Server). Debian 12 ships client 15, which
+# refuses to dump a Postgres 17 server, so the matching major version comes from the PostgreSQL project's apt
+# repository. The signing key is fetched in the throwaway pgkey stage and checked against the published fingerprint.
+# tini reaps zombies and forwards SIGTERM. npm, npx, corepack and yarn are not needed at runtime.
+COPY --from=pgkey /pgdg.gpg /usr/share/keyrings/pgdg.gpg
+# ca-certificates must exist before the HTTPS repository is added, or apt cannot verify its certificate.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends tini postgresql-client-17 \
+ && pg_dump --version | grep -q "(PostgreSQL) 17\." \
+ && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* \
+ && groupadd --system --gid 10001 wcws \
+ && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin wcws \
+ && mkdir /data \
+ && chown 10001:10001 /data \
+ && chmod 0700 /data \
+ && printf '#!/bin/sh\nexec node /app/apps/cli/dist/main.mjs "$@"\n' > /usr/local/bin/wcws \
+ && chmod 0755 /usr/local/bin/wcws
+
+WORKDIR /app
+COPY --from=prod-deps /out/api/node_modules ./node_modules
+COPY --from=build /repo/apps/api/dist/main.mjs /repo/apps/api/dist/main.jsc ./apps/api/dist/
+COPY --from=build /repo/apps/cli/dist/main.mjs /repo/apps/cli/dist/main.jsc ./apps/cli/dist/
+COPY --from=build /repo/apps/web/dist ./apps/web/dist
+COPY --from=build /repo/packages/db/drizzle ./packages/db/drizzle
+# The release public key (deploy/release-public-key.pem), pinned into the image: update manifests must verify against it
+# (and optionally against extra keys the operator mounts read-only into /etc/wcws/release-keys).
+COPY --from=build /repo/deploy/release-public-key.pem ./release-public-key.pem
+# The licence texts travel with the software (LICENSE is the Berth licence; the notices list third-party licences).
+COPY --from=build /repo/LICENSE /repo/NOTICE /repo/apps/web/dist/THIRD_PARTY_NOTICES.md ./
+
+# The only writable path is /data (a volume): master key file, logs, setup token. Mount a tmpfs on /tmp.
+ENV NODE_ENV=production \
+    WCWS_DATA_DIR=/data \
+    WCWS_MIGRATIONS_DIR=/app/packages/db/drizzle \
+    WCWS_WEB_DIST=/app/apps/web/dist \
+    WCWS_BIND=0.0.0.0 \
+    WCWS_PORT=4100 \
+    WCWS_GATEWAY_BIND=0.0.0.0 \
+    WCWS_GATEWAY_PORT=4443 \
+    WCWS_RELEASE_KEY_FILE=/app/release-public-key.pem \
+    WCWS_RELEASE_KEYS_DIR=/etc/wcws/release-keys
+
+USER 10001:10001
+VOLUME ["/data"]
+EXPOSE 4100 4443
+HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.WCWS_PORT||4100)+'/readyz',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "/app/apps/api/dist/main.mjs"]

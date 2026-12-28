@@ -1,0 +1,36 @@
+{
+	"name": "wcws-framework",
+	"description": "Berth: a self-hosted deployment platform for Docker hosts and Kubernetes clusters",
+	"private": true,
+	"license": "Apache-2.0",
+	"version": "0.9.6",
+	"type": "module",
+	"packageManager": "pnpm@10.33.2",
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"typecheck": "pnpm -r --no-bail run typecheck",
+		"test": "pnpm -r --no-bail run test",
+		"lint": "biome check .",
+		"lint:fix": "biome check . --write",
+		"knip": "knip",
+		"build": "node scripts/build.mjs",
+		"gate": "pnpm lint && pnpm typecheck && pnpm test && pnpm knip && pnpm invariants && pnpm help:check && pnpm brand:check",
+		"stack:up": "bash scripts/up.sh",
+		"stack:down": "bash scripts/down.sh",
+		"invariants": "node scripts/check-invariants.mjs",
+		"help:check": "node scripts/check-help.mjs",
+		"brand:check": "node scripts/check-brand.mjs",
+		"wcws": "pnpm --silent --filter @wcws/cli wcws"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.7",
+		"@types/node": "^26.6.6",
+		"esbuild": "^0.28.2",
+		"knip": "^6.45.1",
+		"tsx": "^4.23.15",
+		"typescript": "~5.9.3",
+		"vitest": "^5.1.0"
+	}
+}

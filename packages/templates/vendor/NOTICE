@@ -1,0 +1,7 @@
+The templates in this directory are vendored from https://github.com/Dokploy/templates
+(MIT licence, see LICENSE in this directory).
+
+Pinned commit: 145076b142cfd885ef46a0815386bcc36f57da2f
+
+Files are copied unmodified (docker-compose.yml, template.toml, meta.json, logo).
+vendor/catalog.json is generated from them by scripts/vendor.ts for runtime use without network access.

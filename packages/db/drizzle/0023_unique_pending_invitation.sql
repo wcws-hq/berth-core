@@ -1,0 +1,3 @@
+UPDATE "invitation" SET "status" = 'expired' WHERE "status" = 'pending' AND "expires_at" <= now();--> statement-breakpoint
+UPDATE "invitation" SET "status" = 'revoked' WHERE "status" = 'pending' AND "id" NOT IN (SELECT DISTINCT ON ("organization_id", lower("email")) "id" FROM "invitation" WHERE "status" = 'pending' ORDER BY "organization_id", lower("email"), "created_at" DESC, "id" DESC);--> statement-breakpoint
+CREATE UNIQUE INDEX "invitation_pending_uq" ON "invitation" USING btree ("organization_id",lower("email")) WHERE "invitation"."status" = 'pending';

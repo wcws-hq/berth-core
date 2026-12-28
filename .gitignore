@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-release
+data/*
+!data/.gitkeep
+.tools
+.env
+.env.*
+!.env.example
+!.env.prod.example
+*.log
+.DS_Store
+coverage
+.vite

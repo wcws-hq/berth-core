@@ -1,0 +1,61 @@
+# Berth node agent. install-agent.sh fills in the @...@ placeholders and writes this to
+# /etc/systemd/system/wcws-agent.service.
+[Unit]
+Description=Berth node agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+# DOCKER-ONLY: the agent talks to the Docker engine through /var/run/docker.sock, which is group-owned by
+# docker. This line is removed for the Kubernetes runtime. Membership in this group is root-equivalent on the
+# host (it is what lets the agent run containers); the agent itself runs unprivileged otherwise.
+SupplementaryGroups=docker
+Environment=NODE_ENV=production
+Environment=WCWS_DATA_DIR=@DATA@
+Environment=HOME=@DATA@
+# The edge proxy must listen on the server's public address, or visitors cannot reach any app (default is loopback).
+Environment=WCWS_EDGE_BIND=0.0.0.0
+# Updates (docs/DEPLOY.md, "Updating agents"): the pinned release key(s) the agent verifies updates against, root-owned
+# so the agent cannot change them. The last line is removed unless install-agent.sh installed the swap units.
+Environment=WCWS_RELEASE_KEY_FILE=@PREFIX@/release-public-key.pem
+Environment=WCWS_RELEASE_KEYS_DIR=/etc/wcws-agent/release-keys
+Environment=WCWS_AGENT_SELF_UPDATE=1
+ExecStart=@PREFIX@/node/bin/node @PREFIX@/app/main.mjs run --data-dir @DATA@
+Restart=on-failure
+RestartSec=5
+# The agent drains in-flight work for up to 30 s and then exits by itself; systemd must not kill it first.
+TimeoutStopSec=45
+
+# Hardening. Writable: its own data directory, and a private /tmp for build contexts.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=@DATA@
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Everything the agent creates is private by default. The data directory is 0750 and that is enough for the edge
+# proxy: its directories are bind mounts, which the container engine resolves, so the proxy never walks through
+# @DATA@. What it must read or write is made accessible explicitly: traefik/dynamic is chmod 0755 with 0644 files,
+# and edge-access is chowned to the proxy user by a helper container (the agent has no capabilities to do it).
+# Certificates and keys live in a docker volume that only the proxy user can read.
+UMask=0077
+# Not set on purpose: MemoryDenyWriteExecute (V8 needs writable+executable pages).
+
+[Install]
+WantedBy=multi-user.target

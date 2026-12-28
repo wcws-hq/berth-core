@@ -1,0 +1,28 @@
+# Development Postgres for Berth. Start with `bash scripts/db-up.sh`.
+# The password comes from data/.env (generated once by scripts/db-up.sh, mode 600).
+name: wcws-dev
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: wcws-postgres
+    restart: unless-stopped
+    pull_policy: missing
+    environment:
+      POSTGRES_USER: wcws
+      POSTGRES_PASSWORD: ${WCWS_DB_PASSWORD:?run scripts/db-up.sh to generate data/.env}
+      POSTGRES_DB: wcws
+    ports:
+      - "127.0.0.1:${WCWS_DB_PORT:-54329}:5432"
+    volumes:
+      - wcws-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wcws -d wcws"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  wcws-pgdata:
+    name: wcws-pgdata

@@ -1,0 +1,26 @@
+{
+	"name": "@wcws/builder",
+	"version": "0.9.6",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run --passWithNoTests"
+	},
+	"dependencies": {
+		"@balena/dockerignore": "^1.0.2",
+		"@wcws/logger": "workspace:*",
+		"@wcws/shared": "workspace:*",
+		"dockerode": "^5.0.1",
+		"tar-fs": "^3.1.3",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@types/dockerode": "^4.0.2",
+		"@types/tar-fs": "^2.0.4"
+	}
+}

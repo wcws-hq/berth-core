@@ -1,0 +1,47 @@
+{
+	"name": "@wcws/api",
+	"description": "Berth control plane: API, deploy engine and agent gateway",
+	"version": "0.9.6",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run --passWithNoTests",
+		"dev": "tsx watch src/main.ts",
+		"start": "node dist/main.mjs"
+	},
+	"dependencies": {
+		"@better-auth/api-key": "^1.7.25",
+		"@better-auth/passkey": "^1.7.25",
+		"@hono/node-server": "^2.1.8",
+		"@hono/trpc-server": "^0.4.2",
+		"@trpc/server": "^11.28.2",
+		"@wcws/archive": "workspace:*",
+		"@wcws/crypto": "workspace:*",
+		"@wcws/db": "workspace:*",
+		"@wcws/logger": "workspace:*",
+		"@wcws/runtime": "workspace:*",
+		"@wcws/shared": "workspace:*",
+		"@wcws/templates": "workspace:*",
+		"age-encryption": "^0.3.1",
+		"bcryptjs": "^3.0.3",
+		"better-auth": "^1.7.25",
+		"bytenode": "^2.1.0",
+		"croner": "^11.0.1",
+		"drizzle-orm": "^0.45.4",
+		"hono": "^4.13.26",
+		"nodemailer": "^10.5.0",
+		"postgres": "^4.1.1",
+		"ws": "^8.23.0",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@types/nodemailer": "^8.0.2",
+		"@types/ws": "^8.18.2",
+		"drizzle-kit": "^0.31.11"
+	},
+	"exports": {
+		"./router": "./src/router.ts"
+	}
+}

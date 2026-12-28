@@ -1,0 +1,19 @@
+{
+	"name": "@wcws/crypto",
+	"version": "0.9.6",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run --passWithNoTests"
+	},
+	"dependencies": {
+		"@peculiar/x509": "^3.1.0",
+		"@wcws/shared": "workspace:*",
+		"reflect-metadata": "^0.2.2"
+	}
+}

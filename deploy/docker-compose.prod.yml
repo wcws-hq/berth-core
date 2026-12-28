@@ -1,0 +1,177 @@
+# Berth on a dedicated Linux server: Postgres, the control plane and a Traefik reverse proxy.
+#
+#   postgres       internal network only, data in a named volume
+#   control-plane  API + web UI (port 4100, internal) and the mTLS agent gateway (published on 4443)
+#   traefik        terminates TLS for the UI with Let's Encrypt (published on 80 and 443)
+#
+# Nothing mounts the Docker socket. Images are loaded from images.tar (scripts/package.sh), never pulled:
+# every service uses pull_policy: never and a local tag. Configure through .env (see .env.example);
+# install.sh generates it.
+name: wcws-control
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardened: &hardened
+  restart: unless-stopped
+  pull_policy: never
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+services:
+  postgres:
+    <<: *hardened
+    image: wcws-local/postgres:17-alpine
+    # Run as the image's postgres user (uid 70) from the start so no capability is needed to switch users.
+    user: "70:70"
+    environment:
+      POSTGRES_USER: wcws
+      POSTGRES_DB: wcws
+      POSTGRES_PASSWORD: ${WCWS_DB_PASSWORD:?run install.sh to generate .env}
+    command: ["postgres", "-c", "log_min_duration_statement=1000", "-c", "log_connections=off"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:mode=0755,uid=70,gid=70
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wcws -d wcws -h 127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 256
+    stop_grace_period: 30s
+
+  control-plane:
+    <<: *hardened
+    image: wcws/control-plane:${WCWS_VERSION:?run install.sh to generate .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://wcws:${WCWS_DB_PASSWORD:?}@postgres:5432/wcws
+      WCWS_BASE_URL: https://${WCWS_DOMAIN:?set WCWS_DOMAIN in .env}
+      # Agents are told to connect here; the gateway certificate always covers this host name.
+      WCWS_GATEWAY_URL: https://${WCWS_DOMAIN}:${WCWS_GATEWAY_PORT:-4443}
+      WCWS_TRUST_PROXY: "true"
+      WCWS_LOG_LEVEL: ${WCWS_LOG_LEVEL:-info}
+      # Ports the edge proxy listens on for nodes the control plane prepares (see docs/DEPLOY.md).
+      WCWS_EDGE_HTTP_PORT: ${WCWS_EDGE_HTTP_PORT:-80}
+      WCWS_EDGE_HTTPS_PORT: ${WCWS_EDGE_HTTPS_PORT:-443}
+      # Tuning (docs/OPERATIONS.md, "Limits and retention"); set them in .env, the defaults are shown.
+      WCWS_DB_POOL_MAX: ${WCWS_DB_POOL_MAX:-10}
+      WCWS_DB_STARTUP_WAIT_SEC: ${WCWS_DB_STARTUP_WAIT_SEC:-60}
+      WCWS_SHUTDOWN_TIMEOUT_SEC: ${WCWS_SHUTDOWN_TIMEOUT_SEC:-25}
+      WCWS_MAX_STREAMS_PER_USER: ${WCWS_MAX_STREAMS_PER_USER:-40}
+      WCWS_MAX_STREAMS_PER_ORG: ${WCWS_MAX_STREAMS_PER_ORG:-200}
+      WCWS_RETENTION_DEPLOYMENT_LOG_DAYS: ${WCWS_RETENTION_DEPLOYMENT_LOG_DAYS:-30}
+      WCWS_RETENTION_WEBHOOK_DELIVERY_DAYS: ${WCWS_RETENTION_WEBHOOK_DELIVERY_DAYS:-14}
+      # Updates (docs/RELEASING.md). The URL of the signed release manifest and the channel; empty means "set it in
+      # Settings > Updates". The host updater reads the same two values from .env.
+      WCWS_UPDATE_MANIFEST_URL: ${WCWS_UPDATE_MANIFEST_URL:-}
+      WCWS_UPDATE_CHANNEL: ${WCWS_UPDATE_CHANNEL:-}
+    ports:
+      # The agent gateway is mutual TLS and must reach the control plane untouched, so it is
+      # published directly instead of going through Traefik.
+      - "${WCWS_PUBLISH_ADDR:-0.0.0.0}:${WCWS_GATEWAY_PORT:-4443}:4443"
+    volumes:
+      - data:/data
+      # Where the control plane writes update requests and reads the host updater's status (no Docker access, no
+      # command channel), and the operator's extra pinned release keys (read-only).
+      - ./updates:/data/updates
+      - ./release-keys:/etc/wcws/release-keys:ro
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid
+    networks: [backend, edge]
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 512
+    stop_grace_period: 30s
+
+  # One-shot: the ACME account and certificates live in a named volume that must be writable by
+  # Traefik's unprivileged user. This is the only place a capability (CHOWN) is added back.
+  traefik-init:
+    image: wcws-local/traefik:v3.7.19
+    pull_policy: never
+    user: "0:0"
+    entrypoint: ["chown", "65532:65532", "/acme"]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    volumes:
+      - acme:/acme
+    networks: [edge]
+    mem_limit: 64m
+
+  traefik:
+    <<: *hardened
+    image: wcws-local/traefik:v3.7.19
+    user: "65532:65532"
+    depends_on:
+      traefik-init:
+        condition: service_completed_successfully
+    environment:
+      WCWS_DOMAIN: ${WCWS_DOMAIN:?set WCWS_DOMAIN in .env}
+    command:
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+      - --log.level=INFO
+      - --log.format=json
+      - --accesslog=true
+      - --accesslog.format=json
+      # Listen on high ports inside the container so no NET_BIND_SERVICE capability is needed.
+      - --entrypoints.web.address=:8080
+      - --entrypoints.web.http.redirections.entryPoint.to=:${WCWS_HTTPS_PORT:-443}
+      - --entrypoints.web.http.redirections.entryPoint.scheme=https
+      - --entrypoints.websecure.address=:8443
+      - --entrypoints.websecure.http.tls.certResolver=le
+      - --entrypoints.ping.address=127.0.0.1:8082
+      - --ping=true
+      - --ping.entryPoint=ping
+      # No Docker provider and no dashboard: routing comes from the mounted file only.
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      - --certificatesresolvers.le.acme.email=${WCWS_ACME_EMAIL:?set WCWS_ACME_EMAIL in .env}
+      - --certificatesresolvers.le.acme.storage=/acme/acme.json
+      - --certificatesresolvers.le.acme.caserver=${WCWS_ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+    ports:
+      - "${WCWS_PUBLISH_ADDR:-0.0.0.0}:${WCWS_HTTP_PORT:-80}:8080"
+      - "${WCWS_PUBLISH_ADDR:-0.0.0.0}:${WCWS_HTTPS_PORT:-443}:8443"
+    volumes:
+      - ./traefik/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro
+      - acme:/acme
+    tmpfs:
+      - /tmp
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/ping"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 256
+
+networks:
+  # No route out: only the control plane can reach Postgres.
+  backend:
+    internal: true
+  edge: {}
+
+volumes:
+  pgdata: {}
+  data: {}
+  acme: {}
